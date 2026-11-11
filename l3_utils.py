@@ -47,7 +47,7 @@ TOTAL_IDX = [0,1,2,3]
 PHASE_IDX_MEAN = {'water':0, 'supercooled_water':1, 'ice':2}
 
 PRODUCT_META = {
-    'cloud_fraction':         {'units': '1',   'long_name': 'Cloud Fraction',         'type': 'fraction',      'counts_var': 'counts_all'},
+    'cloud_fraction':         {'units': '%',   'long_name': 'Cloud Fraction',         'type': 'fraction',      'counts_var': 'counts_all'},
     'cloud_top_pressure':     {'units': 'hPa', 'long_name': 'Cloud Top Pressure',     'type': 'weighted_mean', 'counts_var': 'counts'},
     'cloud_top_temperature':  {'units': 'K',   'long_name': 'Cloud Top Temperature',  'type': 'weighted_mean', 'counts_var': 'counts'},
     'cloud_top_height':       {'units': 'km',  'long_name': 'Cloud Top Height',       'type': 'weighted_mean', 'counts_var': 'counts'},
@@ -95,7 +95,7 @@ def read_l3_file(path, nodes, phases=None, surface='all', angle='all', lat_idx=N
         cloudy_idx = [PHASE_IDX_FRACTION[p] for p in phases] if phases else list(PHASE_IDX_FRACTION.values())
         cloudy = raw[..., cloudy_idx].sum(axis=-1).astype(float)
         with np.errstate(invalid='ignore', divide='ignore'):
-            result = np.where(total > 0, cloudy / total, np.nan)
+            result = np.where(total > 0, 100 * cloudy / total, np.nan)
 
     else:
         v, w = value[..., node_indices], weight[..., node_indices]
@@ -180,7 +180,7 @@ FEATURE_MAP = {
     "states": cfeature.STATES,
 }
 
-def render_meanmap(lat, lon, meanmap, subset, product, bbox, cmap="viridis", min=0, max=1, features=None):
+def render_meanmap(lat, lon, meanmap, subset, product, bbox, cmap="viridis", min=0, max=1, features=None, phases=None):
     import math
 
     fig = plt.figure(figsize=(10,4.5))
@@ -194,7 +194,11 @@ def render_meanmap(lat, lon, meanmap, subset, product, bbox, cmap="viridis", min
         if feature in FEATURE_MAP:
             ax.add_feature(FEATURE_MAP[feature])
 
-    plt.colorbar(im, ax=ax, label=product.replace('_', ' ').title(), shrink=0.8)
+    meta = get_product_meta(product)
+    cbar_label = product.replace('_', ' ').title()
+    if meta['units'] not in ('1', 'unknown'):
+        cbar_label += f" ({meta['units']})"
+    plt.colorbar(im, ax=ax, label=cbar_label, shrink=0.8)
 
     # cols of platforms on the left
     sat_list = subset['platform'].unique()
@@ -219,7 +223,10 @@ def render_meanmap(lat, lon, meanmap, subset, product, bbox, cmap="viridis", min
         plt.subplots_adjust(left=0.19)
 
     date_range = f"{subset['date'].min().strftime('%Y-%m')} - {subset['date'].max().strftime('%Y-%m')}"
-    ax.set_title(f"Mean {product.replace('_', ' ').title()}\n{date_range}")
+    cloud_phases = ', '.join(phases) if phases else 'all'
+    cloud_phases = cloud_phases.replace('_', ' ').title()
+    ax.set_title(f"Mean {product.replace('_', ' ').title()}\nCloud Phase(s): {cloud_phases}\n{date_range}")
+
     return fig_to_b64(fig)
 
 def build_meanmap_nc(cached):
@@ -340,7 +347,7 @@ SATELLITE_COLORS = [
     '#c2185b',  # dark pink/rose
 ]
 
-def render_timeseries(ts_data, precomputed, product, active_platforms=None, show_trend_mean=True, show_trend_overall=True, show_trend_monthly=True, mean_range=None, overall_range=None, monthly_range=None):
+def render_timeseries(ts_data, precomputed, product, active_platforms=None, show_trend_mean=True, show_trend_overall=True, show_trend_monthly=True, mean_range=None, overall_range=None, monthly_range=None, phases=None):
     all_platforms = list(ts_data.keys())
     if active_platforms is None:
         active_platforms = all_platforms
@@ -358,10 +365,17 @@ def render_timeseries(ts_data, precomputed, product, active_platforms=None, show
     overall_mean = precomputed['overall_mean']
     monthly_mean = {int(k): v for k, v in precomputed['monthly_mean'].items()}
 
+    unit = get_product_meta(product)['units']
+    unit_str = f' ({unit})' if unit not in ('1', 'unknown') else ''
+
     ylabel = product.replace('_', ' ').title()
 
     def make_fig():
-        return plt.subplots(figsize=(10,3.2))
+        return plt.subplots(figsize=(11.5,3.2))
+
+    def place_legend(ax, n_series):
+        ax.legend(fontsize=8, bbox_to_anchor=(1.01,0.5), borderaxespad=0,
+                       loc='center left', framealpha=0.7)
 
     def platform_scatterplots(ax, y_fn):
         for plat in active_platforms:
@@ -383,15 +397,18 @@ def render_timeseries(ts_data, precomputed, product, active_platforms=None, show
         ax1.plot(all_dates_dt, trend, color='#8e1b11', linewidth=1.5, linestyle='--',
              label=f'Trend ({slope_per_decade:+.4f}/decade)', zorder=5)
     ax1.set_ylabel('Time')
-    ax1.set_ylabel(f'{ylabel} (%)')
-    ax1.set_title(f"PATMOS-x Regional Mean {ylabel}", fontweight='bold')
+    ax1.set_ylabel(f'{ylabel}{unit_str}')
+    cloud_phases = ', '.join(phases) if phases else 'all'
+    cloud_phases = cloud_phases.replace('_', ' ').title()
+    ax1.set_title(f"PATMOS-x Regional Mean {ylabel}\nCloud Phase(s): {cloud_phases}")
     if mean_range is not None:
         ax1.set_ylim(mean_range[0], mean_range[1])
-    ax1.legend(fontsize=8, ncol=min(5, len(active_platforms) + 2),
-               loc='upper left', framealpha=0.7)
+    # ax1.legend(fontsize=8, ncol=min(5, len(active_platforms) + 2), loc='upper left', framealpha=0.7)
+    fig1.tight_layout()
+    place_legend(ax1, len(active_platforms))
     ax1.grid(alpha=0.2)
     ax1.set_axisbelow(True)
-    fig1.tight_layout()
+    # fig1.tight_layout()
     img1 = fig_to_b64(fig1)
 
     # PLOT 2: ANOMALY TIMESERIES, OVERALL ────────────────────
@@ -409,15 +426,18 @@ def render_timeseries(ts_data, precomputed, product, active_platforms=None, show
              label=f'Trend ({anom_slope:+.4f}/decade)', zorder=5)
     ax2.axhline(0, color='black', linewidth=0.8, linestyle='--')
     ax2.set_xlabel('Time')
-    ax2.set_ylabel(f'{ylabel} Anomaly')
-    ax2.set_title(f"PATMOS-x {ylabel} Anomaly\n(Relative to the All-Satellites Entire Mean)")
+    ax2.set_ylabel(f'{ylabel} Anomaly{unit_str}')
+    cloud_phases = ', '.join(phases) if phases else 'all'
+    cloud_phases = cloud_phases.replace('_', ' ').title()
+    ax2.set_title(f"PATMOS-x {ylabel} Anomaly\n(Relative to the All-Satellites Entire Mean)\nCloud Phase(s): {cloud_phases}")
     if overall_range is not None:
         ax2.set_ylim(overall_range[0], overall_range[1])
-    ax2.legend(fontsize=8, ncol=min(5, len(active_platforms) + 1),
-               loc='upper left', framealpha=0.7)
+    # ax2.legend(fontsize=8, ncol=min(5, len(active_platforms) + 1),loc='upper left', framealpha=0.7)
+    fig2.tight_layout()
+    place_legend(ax2, len(active_platforms))
     ax2.grid(alpha=0.2)
     ax2.set_axisbelow(True)
-    fig2.tight_layout()
+    # fig2.tight_layout()
     img2 = fig_to_b64(fig2)
 
     # PLOT 3: ANOMALY TIMESERIES, MONTHLY (deseasonalized) ────────────────────
@@ -434,34 +454,20 @@ def render_timeseries(ts_data, precomputed, product, active_platforms=None, show
              label=f'Trend ({deseas_slope:+.4f}/decade)', zorder=5)
     ax3.axhline(0, color='#1a1a1a', linewidth=0.8, linestyle='--')
     ax3.set_xlabel('Time')
-    ax3.set_ylabel('Deseasonalized Anomaly')
-    ax3.set_title(f"PATMOS-x Deseasonalized {ylabel} Anomaly\n(Using the All-Satellites Monthly Climatology)")
+    ax3.set_ylabel(f'Deseasonalized Anomaly{unit_str}')
+    cloud_phases = ', '.join(phases) if phases else 'all'
+    cloud_phases = cloud_phases.replace('_', ' ').title()
+    ax3.set_title(f"PATMOS-x Deseasonalized {ylabel} Anomaly\n(Using the All-Satellites Monthly Climatology)\nCloud Phase(s): {cloud_phases}")
     if monthly_range is not None:
         ax3.set_ylim(monthly_range[0], monthly_range[1])
-    ax3.legend(fontsize=8, ncol=min(5, len(active_platforms) + 1),
-               loc='upper left', framealpha=0.7)
+    # ax3.legend(fontsize=8, ncol=min(5, len(active_platforms) + 1),loc='upper left', framealpha=0.7)
+    fig3.tight_layout()
+    place_legend(ax3, len(active_platforms))
     ax3.grid(alpha=0.2)
     ax3.set_axisbelow(True)
-    fig3.tight_layout()
     img3 = fig_to_b64(fig3)
-
-    return img1, img2, img3, satellite_colors
-
-# def plot_timeseries(subset, product, bbox, nodes, surface='all', angle='all'):
     
-#     dates = pd.to_datetime(dates)
-#     means = np.array(means)
-
-#     fig, ax = plt.subplots(figsize=(10,3.2))
-#     ax.plot(dates, means)
-#     ax.set_ylabel(product.replace('_', ' ').title())
-#     # ax.set_xlabel('')
-#     # ax.grid(alpha=0.3)
-#     platforms = ', '.join(sorted(subset['platform'].unique()))
-#     ax.set_title(f"Regional mean {product.replace('_', ' ').title()}\n{platforms}")
-
-#     fig.tight_layout()
-#     return fig_to_b64(fig)
+    return img1, img2, img3, satellite_colors
 
 def build_timeseries_nc(cached):
     """Write per-platform timeseries to a temp NetCDF file. Returns the file path."""
@@ -522,53 +528,70 @@ def compute_trendmap(subset, product, bbox, nodes, phases=None, surface='all', a
     lat_idx, lon_idx = bbox_indices(subset['path'].iloc[0], w,e,s,n)
 
     # accumulate data per (lat,lon,time)
-    dates = []
-    grids = [] # list of 2D arrays, one per month
-    total = len(subset)
+    dates = pd.to_datetime(subset['date']).reset_index(drop=True)
+    paths = subset['path'].tolist()
+    t0 = dates.min()
 
-    for i, (_, row) in enumerate(subset.iterrows()):
-        lat,lon,v = read_l3_file(row['path'], nodes, phases, surface, angle, lat_idx, lon_idx, product=product)
-        dates.append(row['date'])
-        grids.append(v.filled(np.nan))
-        if progress:
-            progress(i+1, total)
+    n_m = sd_m = sx_m = sxd = sx2 = None
 
-    dates = pd.to_datetime(dates)
-    n_times = len(dates)
-    nlat, nlon = grids[0].shape
-    data = np.stack(grids, axis=0) # (n_times, nlat, nlon)
+    for path, dt in zip(paths, dates):
+        lat,lon,v = read_l3_file(path, nodes, phases, surface, angle, lat_idx, lon_idx, product=product)
+        d = v.filled(np.nan)
+        valid = np.isfinite(d)
+        d0 = np.where(valid, d, 0.0)
+
+        if n_m is None:
+            shape = d.shape
+            n_m = np.zeros((12,) + shape)   # per-month count of valid obs
+            sd_m = np.zeros((12,) + shape)  # per-month sum of data
+            sx_m = np.zeros((12,) + shape)  # per-month sum of x (days)
+            sxd = np.zeros(shape)           # sum(x*d)
+            sx2 = np.zeros(shape)           # sum(x^2)
+
+        x = float((dt - t0).days)
+        m = dt.month - 1
+
+        n_m[m]  += valid
+        sd_m[m] += d0
+        sx_m[m] += valid * x
+        sxd     += x * d0
+        sx2     += valid * x * x
 
     # monthly climatology per cell, mean for each month
-    monthly_clim = np.full((12, nlat, nlon), np.nan)
-    for m in range(1, 13):
-        mask = dates.month == m
-        if mask.any():
-            monthly_clim[m - 1] = np.nanmean(data[mask], axis=0)
-
-    # deseasonalize
-    deseason = np.full_like(data, np.nan)
-    for t in range(n_times):
-        m = dates[t].month
-        deseason[t] = data[t] - monthly_clim[m - 1]
+    sd_m / n_m
 
     # linear fit trend per cell (units/day)
-    x = (dates - dates[0]).days.values.astype(float) # gets number of days
-    x_mean = x.mean()
-    x_var = ((x - x_mean) ** 2).sum()
+    # x = (dates - dates[0]).days.values.astype(float) # gets number of days
+    # x_mean = x.mean()
+    # x_var = ((x - x_mean) ** 2).sum()
 
-    y = deseason
-    y_mean = np.nanmean(y, axis=0)
-    cov = np.nansum((x[:, None, None] - x_mean) * (y - y_mean[None]), axis=0)
-    slope_per_day = cov / x_var
-    slope_per_decade = slope_per_day * 365.25 * 10
+    # y = deseason
+    # y_mean = np.nanmean(y, axis=0)
+    # cov = np.nansum((x[:, None, None] - x_mean) * (y - y_mean[None]), axis=0)
+    # slope_per_day = cov / x_var
+    # slope_per_decade = slope_per_day * 365.25 * 10
 
-    # mask cells with too few valid observations
-    valid_count = np.sum(np.isfinite(deseason), axis=0)
-    slope_per_decade = np.ma.masked_where(valid_count < 3, slope_per_decade)
+    # # mask cells with too few valid observations
+    # valid_count = np.sum(np.isfinite(deseason), axis=0)
+    # slope_per_decade = np.ma.masked_where(valid_count < 3, slope_per_decade)
 
+    with np.errstate(invalid='ignore', divide='ignore'):
+        clim    = sd_m / n_m                              # replaces monthly_clim
+        sx_clim = np.nansum(clim * sx_m, axis=0)          # Σ_m c_m · Σx_m
+        n_tot   = n_m.sum(axis=0)                         # replaces valid_count
+        sx      = sx_m.sum(axis=0)
+
+        num = sxd - sx_clim                               # replaces cov
+        den = sx2 - sx ** 2 / n_tot                       # replaces x_var (now per pixel)
+        slope_per_decade = (num / den) * 365.25 * 10
+
+    slope_per_decade = np.ma.masked_where(
+        (n_tot < 3) | ~np.isfinite(slope_per_decade), slope_per_decade
+    )
+    
     return lat, lon, slope_per_decade
 
-def render_trendmap(lat, lon, slope, subset, product, bbox, cmap="bwr", vrange=None, features=None):
+def render_trendmap(lat, lon, slope, subset, product, bbox, cmap="bwr", vrange=None, features=None, phases=None):
     import math
     
     # symmetric colorbar centered at 0
@@ -621,7 +644,9 @@ def render_trendmap(lat, lon, slope, subset, product, bbox, cmap="bwr", vrange=N
         plt.subplots_adjust(left=0.19)
             
     date_range = f"{subset['date'].min().strftime('%Y-%m')} - {subset['date'].max().strftime('%Y-%m')}"
-    ax.set_title(f"Deseasonalized trend: {product.replace('_', ' ').title()}\n{date_range}")
+    cloud_phases = ', '.join(phases) if phases else 'all'
+    cloud_phases = cloud_phases.replace('_', ' ').title()
+    ax.set_title(f"Deseasonalized trend: {product.replace('_', ' ').title()}\nCloud Phase(s): {cloud_phases}\n{date_range}")
 
     return fig_to_b64(fig)
 

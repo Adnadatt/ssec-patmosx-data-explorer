@@ -3,6 +3,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="UTF-8">
 <title>SSEC PATMOS-x Data Explorer</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" />
 <style>
@@ -86,6 +87,8 @@
         gap:6px
     }
     .sidebar-body { padding: 3px 16px 14px; }
+
+    .icons { width:1em; height:1em; vertical-align:-0.125em; }
 
     .field { margin-bottom: 10px; }
     .field:last-child { margin-bottom: 0; }
@@ -241,6 +244,24 @@
     .timeseries-range label { width: 95px; white-space: nowrap; text-align: right; }
     .timeseries-range input { height: 20px; width: 70px;}
 
+    .ts-graph-row {
+        display: flex; align-items: stretch; gap: 14px; padding: 12px;
+        background: var(--white); border: 1px solid var(--border); border-radius: var(--radius);
+    }
+    .ts-graph-sidebar {
+        width: 150px; flex-shrink: 0; display: flex; flex-direction: column; justify-content:center;
+        gap: 18px; padding-right: 12px; border-right: 1px solid var(--border);
+    }
+    .ts-sidebar-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-2); }
+    .ts-toggle-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text); }
+    .ts-range-group { display:flex; flex-direction:column; gap:6px; margin-top:2px; }
+    .ts-range-field { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+    .ts-range-field label { font-size:12px; color:var(--text); white-space:nowrap; }
+    .ts-range-field input { width:62px; height:22p; font-size:12px; padding:2px 6px; }
+
+    .ts-graph-img { flex: 1; min-width: 0; display: flex; align-items: center; }
+    .ts-graph-img img { width: 100%; display: block; border-radius: 3px; }
+
     /* ── Generate Plots ───────────────────────────────────────────── */
     .run-btn {
         margin: 14px 14px 2px 14px; padding: 10px;
@@ -384,12 +405,12 @@
 
     /* ── Timeline ─────────────────────────────────────────────── */
     #timeline-panel {
-        max-height: 0; opacity: 0; overflow: hidden; margin: 0 20px; padding: 0 10px; 
+        width:fit-content; max-width:calc(100% - 40px); align-self:center; max-height: 0; opacity: 0; overflow: hidden; margin: 0 20px; padding: 0 20px; 
         background: var(--bg-side); border-radius: var(--radius); border:1px solid transparent;
         transition: max-height .35s ease, opacity .25s ease, margin .35s ease,
                 padding .35s ease, border-color .35s ease;
     }
-    #timeline-panel.open { max-height: 600px; opacity: 1; margin: 20px; padding: 10px; border-color: var(--border); }
+    #timeline-panel.open { max-height: 2000px; opacity: 1; margin: 20px; padding: 20px; border-color: var(--border); }
     .timeline-btn { transition: background .15s, color .15s, transform .1s; }
     .timeline-btn.active {
         background: var(--navy) !important;
@@ -397,18 +418,28 @@
         border-color: var(--navy) !important;
     }
     .timeline-btn:active { transform: scale(.96); }
+
+    /* ── Remove arrows for input box ──────────────────────────── */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+    input[type="number"] {
+        -moz-appearance: textfield;
+    }
 </style>
 </head>
 
 <body>
     <div class="page-title" style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
         <div style="display: flex; flex-direction: column">
-        <img src="/static/ssec-logo.png" style="height: calc(37px + 1vw);" />
+        <img src="static/ssec-logo.png" style="height: calc(37px + 1vw);" />
         
         <div style="display:flex; gap:3px; margin-top:5px; opacity:.9;">
-            <img src="/static/uw-logo.png" style="height:18px;" />
-            <img src="/static/cimss-logo.svg" style="height:18px;" />
-            <img src="/static/noaa-logo.svg" style="height:18px;" />
+            <img src="static/uw-logo.png" style="height:18px;" />
+            <img src="static/cimss-logo.svg" style="height:18px;" />
+            <img src="static/noaa-logo.svg" style="height:18px;" />
         </div>
         </div>
 
@@ -435,7 +466,7 @@
     <div id="sidebar-l2bc" style="display:none">
         <!-- PRODUCT -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-cloud"></i>Product</div>
+            <div class="sidebar-section-title"><img src="static/icons/cloud.svg" class="icons"/>Product</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -454,8 +485,8 @@
         <!-- PLATFORM / INSTRUMENT -->
         <div class="sidebar-section">
             <div class="sidebar-section-title" style="justify-content: space-between;">
-                <span style="display:flex; align-items:center; gap:6px;"><i class="ti ti-satellite"></i>Platform</span>
-                <button class="timeline-btn" onclick="toggleTimeline()" style="font-size: 11px; color: var(--navy); background: #e8edf5; border: 1px solid var(--border); border-radius: 3px; padding: 2px 8px; cursor: pointer; font-weight: 600; text-transform:inherit;"><i class="ti ti-zoom-question"></i> timeline</button>
+                <span style="display:flex; align-items:center; gap:6px;"><img src="static/icons/satellite.svg" class="icons"/>Platform</span>
+                <button class="timeline-btn" onclick="toggleTimeline()" style="font-size: 11px; color: var(--navy); background: #e8edf5; border: 1px solid var(--border); border-radius: 3px; padding: 2px 8px; cursor: pointer; font-weight: 600; text-transform:inherit;"><img src="static/icons/zoom-question.svg" class="icons"/> timeline</button>
             </div>
 
             <div class="sidebar-body">
@@ -491,7 +522,7 @@
 
         <!-- NODE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-arrows-up-down"></i>Node</div>
+            <div class="sidebar-section-title"><img src="static/icons/arrows-up-down.svg" class="icons"/>Node</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -507,7 +538,7 @@
         
         <!-- Region -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-map-pin"></i>Region</div>
+            <div class="sidebar-section-title"><img src="static/icons/map-pin.svg" class="icons"/>Region</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -545,7 +576,7 @@
 
         <!-- DATE RANGE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-calendar-event"></i>Date Range</div>
+            <div class="sidebar-section-title"><img src="static/icons/calendar-event.svg" class="icons"/>Date Range</div>
 
             <div class="sidebar-body">
                 <div class="field" style="margin-bottom: 12px;">
@@ -566,7 +597,7 @@
 
         <!-- FILTERS -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-chart-dots"></i>Plots to Generate</div>
+            <div class="sidebar-section-title"><img src="static/icons/chart-dots.svg" class="icons"/>Plots to Generate</div>
 
             <div class="sidebar-body" style="padding-top: 6px;">
                 <div class="toggle-row">
@@ -599,7 +630,7 @@
     <div id="sidebar-l3">
         <!-- PRODUCT -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-cloud"></i>Product</div>
+            <div class="sidebar-section-title"><img src="static/icons/cloud.svg" class="icons"/>Product</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -618,7 +649,7 @@
 
         <!-- CLOUD TYPE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-arrows-up-down"></i>Cloud Type</div>
+            <div class="sidebar-section-title"><img src="static/icons/arrows-up-down.svg" class="icons"/>Cloud Type</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -640,8 +671,8 @@
         <!-- PLATFORM / INSTRUMENT -->
         <div class="sidebar-section">
             <div class="sidebar-section-title" style="justify-content: space-between;">
-                <span style="display:flex; align-items:center; gap:6px;"><i class="ti ti-satellite"></i>Platform</span>
-                <button class="timeline-btn" onclick="toggleTimeline()" style="font-size: 11px; color: var(--navy); background: #e8edf5; border: 1px solid var(--border); border-radius: 3px; padding: 2px 8px; cursor: pointer; font-weight: 600; text-transform:inherit;"><i class="ti ti-zoom-question"></i> timeline</button>
+                <span style="display:flex; align-items:center; gap:6px;"><img src="static/icons/satellite.svg" class="icons"/>Platform</span>
+                <button class="timeline-btn" onclick="toggleTimeline()" style="font-size: 11px; color: var(--navy); background: #e8edf5; border: 1px solid var(--border); border-radius: 3px; padding: 2px 8px; cursor: pointer; font-weight: 600; text-transform:inherit;"><img src="static/icons/zoom-question.svg" class="icons"/> timeline</button>
             </div>
 
             <div class="sidebar-body">
@@ -675,7 +706,7 @@
 
         <!-- NODE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-arrows-up-down"></i>Node</div>
+            <div class="sidebar-section-title"><img src="static/icons/arrows-up-down.svg" class="icons"/>Node</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -691,7 +722,7 @@
 
         <!-- VIEWING ANGLE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-angle"></i>Viewing Angle</div>
+            <div class="sidebar-section-title"><img src="static/icons/angle.svg" class="icons"/>Viewing Angle</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -705,7 +736,7 @@
 
         <!-- DATE RANGE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-calendar-event"></i>Date Range</div>
+            <div class="sidebar-section-title"><img src="static/icons/calendar-event.svg" class="icons"/>Date Range</div>
             
             <div class="sidebar-body">
                 <div class="field" style="margin-bottom: 10px;">
@@ -727,7 +758,7 @@
         
         <!-- Region -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-map-pin"></i>Region</div>
+            <div class="sidebar-section-title"><img src="static/icons/map-pin.svg" class="icons"/>Region</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -765,7 +796,7 @@
 
         <!-- SURFACE TYPE -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-world-map"></i>Surface Type</div>
+            <div class="sidebar-section-title"><img src="static/icons/world-map.svg" class="icons"/>Surface Type</div>
 
             <div class="sidebar-body">
                 <div class="field">
@@ -782,7 +813,7 @@
 
         <!-- PLOTS -->
         <div class="sidebar-section">
-            <div class="sidebar-section-title"><i class="ti ti-chart-dots"></i>Plot to Generate</div>
+            <div class="sidebar-section-title"><img src="static/icons/chart-dots.svg" class="icons"/>Plot to Generate</div>
 
             <div class="sidebar-body" style="padding-top: 6px;">
                 <div class="toggle-row">
@@ -828,9 +859,9 @@
         <div id="timeline-panel">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding: 0 15px;">
                 <span style="font-size: 16px; font-weight: 600; color: var(--text);">Satellite Active Timelines</span>
-                <button onclick="hideTimeline()" style="font-size: 13px; color: var(--text-2); background: white; border:1px solid var(--border); border-radius:var(--radius); padding: 3px 10px; cursor: pointer;"><i class="ti ti-x"></i> Close</button>
+                <button onclick="hideTimeline()" style="font-size: 13px; color: var(--text-2); background: white; border:1px solid var(--border); border-radius:var(--radius); padding: 3px 10px; cursor: pointer;"><img src="static/icons/x.svg" class="icons"/> Close</button>
             </div>
-            <img src="/static/satelliteTimeline.png" style="width:100%; border-radius:var(--radius); border:1px solid var(--border);">
+            <img src="static/satelliteTimeline.png" style="display:block; margin: 0 auto; max-width:100%; max-height:calc(100vh - 220px); width:auto; height:auto; border-radius:var(--radius); border:1px solid var(--border);">
         </div>
 
         <div class="progress" id="progress">
@@ -843,82 +874,75 @@
 
         <div id="plot-panel">
             <div class="empty-main" id="empty-main">
-                <div class="empty-icon"><i class="ti ti-satellite-off"></i></div>
+                <div class="empty-icon"><img src="static/icons/satellite-off.svg" class="icons"/></div>
                 <h3>No data loaded</h3>
                 <p>Choose satellites, a date range, region, and product from the panel on the left, then click <strong>Generate Plot</strong>.</p>
             </div>
 
-            <div id="plot-card" style="display:none; flex-direction:column; justify-content:center; max-width:1000px; width:100%; margin:0 auto; padding:20px 0 0 0;">                
-                <div class="plot-settings" id="l3-timeseries-settings" style="flex-direction:column; align-items:stretch; gap:0;">
-                    <div class="field" style="margin-bottom: 0;">
-                        <label>Satellites — click to toggle</label>
-                        <div id="ts-platform-toggles" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;"></div>
-                    </div>
-
-                    <div class="field" style="margin-bottom:0; display:flex; align-items:center; gap:16px;
-                                        border-top:1px solid var(--border); padding-top:10px; margin-top:10px; flex-wrap:nowrap;">
-
-                        <label style="white-space:nowrap; margin-bottom:0;">Trendlines</label>
-                        
-                        <div style="display:flex; align-items:center; gap:10px; flex:1;">
-                            <label style="font-size:11px; color:var(--text-3); display:flex; align-items:center; gap:8px; margin-bottom:0; white-space:nowrap; cursor:pointer;">
-                                Mean
-                                <label class="toggle"><input type="checkbox" id="toggle-trend-mean" onchange="rerenderTimeseries()" checked><span class="slider"></span></label>
-                            </label>
-                            <label style="font-size:11px; color:var(--text-3); display:flex; align-items:center; gap:8px; margin-bottom:0; white-space:nowrap; cursor:pointer;">
-                                Anomaly (overall)
-                                <label class="toggle"><input type="checkbox" id="toggle-trend-overall" onchange="rerenderTimeseries()" checked><span class="slider"></span></label>
-                            </label>
-                            <label style="font-size:11px; color:var(--text-3); display:flex; align-items:center; gap:8px; margin-bottom:0; white-space:nowrap; cursor:pointer;">
-                                Anomaly (monthly)
-                                <label class="toggle"><input type="checkbox" id="toggle-trend-monthly" onchange="rerenderTimeseries()" checked><span class="slider"></span></label>
-                            </label>
+            <div id="plot-card" style="display:none; flex-direction:column; justify-content:center; max-width:1400px; width:100%; margin:0 auto; padding:20px 0 0 0;">                
+                <div class="plot-settings" id="l3-timeseries-settings" style="flex-direction:column; align-items:stretch; gap:16px;">
+                    <div class="field" style="margin-bottom:0; display:flex; align-items:flex-start; justify-content:space-between;">
+                        <div style="flex:1;">
+                            <label>Satellites — click to toggle</label>
+                            <div id="ts-platform-toggles" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;"></div>
                         </div>
-                    </div>
 
-                    <div class="field" style="margin-bottom:0; display:flex; align-items:center; gap:16px;
-                                        border-top:1px solid var(--border); padding-top:10px; margin-top:10px; flex-wrap:nowrap;">
-                        <label style="white-space:nowrap; margin-bottom:0;">Y-Axis Range</label>
-                        <!-- min max input boxes -->
-                         <div class="timeseries-range">
-                            <div>
-                                <label>Mean Min</label>
-                                <input type="number" id="mean-min" step="0.01" onchange="rerenderTimeseries()">
-                            </div>
-                            <div>
-                                <label>Mean Max</label>
-                                <input type="number" id="mean-max" step="0.01" onchange="rerenderTimeseries()">
-                            </div>
-                         </div>
-                         <div class="timeseries-range">
-                            <div>
-                                <label>Overall Min</label>
-                                <input type="number" id="overall-min" step="0.01" onchange="rerenderTimeseries()">
-                            </div>
-                            <div>
-                                <label>Overall Max</label>
-                                <input type="number" id="overall-max" step="0.01" onchange="rerenderTimeseries()">
-                            </div>
-                         </div>
-                         <div class="timeseries-range">
-                            <div>
-                                <label>Monthly Min</label>
-                                <input type="number" id="monthly-min" step="0.01" onchange="rerenderTimeseries()">
-                            </div>
-                            <div>
-                                <label>Monthly Max</label>
-                                <input type="number" id="monthly-max" step="0.01" onchange="rerenderTimeseries()">
-                            </div>
-                        </div>
-                        
-                        <div class="field" style="margin-left: auto; align-self: flex-end; align-items: flex-end; display: flex; flex-direction: column; gap: 6px;">
+                        <div class="field" style="display:flex; flex-direction: column; gap: 6px; flex-shrink:0;">
                             <button onclick="downloadPlotData('timeseries')" class="plot-settings-btn">
-                                <i class="ti ti-download"></i> Download NetCDF
+                                <img src="static/icons/download.svg" class="icons"/> Download NetCDF
                             </button>
                             <button onclick="openCiteModal()" class="plot-settings-btn">
-                                <i class="ti ti-quote"></i> General Citation
+                                <img src="static/icons/quote.svg" class="icons"/> General Citation
                             </button>
                         </div>
+                    </div>
+
+                    <!-- MEAN TIMESERIES -->
+                    <div class="ts-graph-row">
+                        <div class="ts-graph-sidebar">
+                            <div class="ts-sidebar-title">Mean Timeseries</div>
+                            <div class="ts-toggle-row">
+                                <span>Trendline</span>
+                                <label class="toggle"><input type="checkbox" id="toggle-trend-mean" onchange="rerenderTimeseries()" checked><span class="slider"></span></label>
+                            </div>
+                            <div class="ts-range-group">
+                                <div class="ts-range-field"><label>Max</label><input type="number" id="mean-max" onchange="rerenderTimeseries()"></div>
+                                <div class="ts-range-field"><label>Min</label><input type="number" id="mean-min" onchange="rerenderTimeseries()"></div>
+                            </div>
+                        </div>
+                        <div id="ts-plot-mean" class="ts-graph-img"></div>
+                    </div>
+
+                    <!-- ANOMALY TIMESERIES -->
+                     <div class="ts-graph-row">
+                        <div class="ts-graph-sidebar">
+                            <div class="ts-sidebar-title">Anomaly (Overall)</div>
+                            <div class="ts-toggle-row">
+                                <span>Trendline</span>
+                                <label class="toggle"><input type="checkbox" id="toggle-trend-overall" onchange="rerenderTimeseries()" checked><span class="slider"></span></label>
+                            </div>
+                            <div class="ts-range-group">
+                                <div class="ts-range-field"><label>Max</label><input type="number" id="overall-max" onchange="rerenderTimeseries()"></div>
+                                <div class="ts-range-field"><label>Min</label><input type="number" id="overall-min" onchange="rerenderTimeseries()"></div>
+                            </div>
+                        </div>
+                        <div id="ts-plot-overall" class="ts-graph-img"></div>
+                    </div>
+
+                    <!-- DESEASONALIZED TIMESERIES -->
+                     <div class="ts-graph-row">
+                        <div class="ts-graph-sidebar">
+                            <div class="ts-sidebar-title">Anomaly (Monthly)</div>
+                            <div class="ts-toggle-row">
+                                <span>Trendline</span>
+                                <label class="toggle"><input type="checkbox" id="toggle-trend-monthly" onchange="rerenderTimeseries()" checked><span class="slider"></span></label>
+                            </div>
+                            <div class="ts-range-group">
+                                <div class="ts-range-field"><label>Max</label><input type="number" id="monthly-max" onchange="rerenderTimeseries()"></div>
+                                <div class="ts-range-field"><label>Min</label><input type="number" id="monthly-min" onchange="rerenderTimeseries()"></div>
+                            </div>
+                        </div>
+                        <div id="ts-plot-monthly" class="ts-graph-img"></div>
                     </div>
 
                     
@@ -963,10 +987,10 @@
                     <div class="field" style="margin-left: auto; align-self: flex-end; align-items: flex-end; display: flex; flex-direction: column; gap: 6px;">
                         
                         <button onclick="downloadPlotData('meanmap')" class="plot-settings-btn">
-                            <i class="ti ti-download"></i> Download NetCDF
+                            <img src="static/icons/download.svg" class="icons"/> Download NetCDF
                         </button>
                         <button onclick="openCiteModal()" class="plot-settings-btn">
-                            <i class="ti ti-quote"></i> General Citation
+                            <img src="static/icons/quote.svg" class="icons"/> General Citation
                         </button>
                     </div>
                 </div>
@@ -1008,16 +1032,16 @@
 
                     <div class="field" style="margin-left: auto; align-self: flex-end; align-items: flex-end; display: flex; flex-direction: column; gap: 6px;">
                         <button onclick="downloadPlotData('trendmap')" class="plot-settings-btn">
-                            <i class="ti ti-download"></i> Download NetCDF
+                            <img src="static/icons/download.svg" class="icons"/> Download NetCDF
                         </button>
                         <button onclick="openCiteModal()" class="plot-settings-btn">
-                            <i class="ti ti-quote"></i> General Citation
+                            <img src="static/icons/quote.svg" class="icons"/> General Citation
                         </button>
                     </div>
                 </div>
 
-                <div id="plot-overall"></div>
-                <div id="plot-monthly"></div>
+                <!-- <div id="plot-overall"></div>
+                <div id="plot-monthly"></div> -->
             </div>
         </div>
     </main>
@@ -1027,12 +1051,12 @@
     <div class="modal-card">
         <div class="modal-card-header">
             <span>For general citations of the PATMOS-x/AVHRR product please use the following reference:</span>
-            <button class="modal-close-btn" onclick="closeCiteModal()" aria-label="Close"><i class="ti ti-x"></i></button>
+            <button class="modal-close-btn" onclick="closeCiteModal()" aria-label="Close"><img src="static/icons/x.svg" class="icons"/></button>
         </div>
         
         <p class="modal-citation-txt" id="cite-modal-txt"></p>
         <button class="modal-copy-btn" id="cite-copy-btn" onclick="copyCitation()">
-            <i class="ti ti-copy"></i> Copy Citation
+            <img src="static/icons/copy.svg" class="icons"/> Copy Citation
         </button>
     </div>
 </div>
@@ -1054,7 +1078,7 @@ function showTimeline() {
     document.getElementById('plot-panel').style.display = 'none';
     document.querySelectorAll('.timeline-btn').forEach(b => {
         b.classList.add('active');
-        b.innerHTML = '<i class="ti ti-x"></i> <span>Close</span>';
+        b.innerHTML = '<img src="static/icons/x.svg" class="icons" style="filter:brightness(0) invert(1);"/> <span>Close</span>';
     });
 }
 
@@ -1063,7 +1087,7 @@ function hideTimeline() {
     document.getElementById('plot-panel').style.display = 'flex';
     document.querySelectorAll('.timeline-btn').forEach(b => {
         b.classList.remove('active');
-        b.innerHTML = '<i class="ti ti-zoom-question"></i> <span>Timeline</span>';
+        b.innerHTML = '<img src="static/icons/zoom-question.svg" class="icons"/> <span>Timeline</span>';
     });
 }
 
@@ -1329,7 +1353,7 @@ function downloadPlotData(plotType) {
 
     const params = new URLSearchParams({ cache_key, plotType });
     const a = document.createElement('a');
-    a.href = `/api/l3/download?${params}`;
+    a.href = `api/l3/download?${params}`;
     a.download = `patmosx_${plotType}.nc`;
     document.body.appendChild(a);
     a.click();
@@ -1350,10 +1374,10 @@ async function copyCitation() {
     try {
         await navigator.clipboard.writeText(CITATION_TXT);
         const btn = document.getElementById('cite-copy-btn');
-        btn.innerHTML = '<i class="ti ti-check"></i> Copied';
+        btn.innerHTML = '<img src="static/icons/check.svg" class="icons"/> Copied';
         btn.classList.add('copied');
         setTimeout(() => {
-            btn.innerHTML = '<i class="ti ti-copy"></i> Copy Citation';
+            btn.innerHTML = '<img src="static/icons/copy.svg" class="icons"/> Copy Citation';
             btn.classList.remove('copied');
         }, 1500);
     } catch (err) {
@@ -1369,7 +1393,7 @@ let trendmapState = null;
 let lastProduct = null;
 
 const PRODUCT_RANGES = {
-    cloud_fraction: [0,1],
+    cloud_fraction: [0,100],
     cloud_top_pressure: [50,1100],
     cloud_top_temperature: [160,320],
     cloud_top_height: [0.075, 20],
@@ -1397,7 +1421,7 @@ function pollProgress(jobId) {
     if (progressTimer) clearInterval(progressTimer);
     progressTimer = setInterval(async () => {
         try {
-            const res = await fetch(`/api/l3/progress?job_id=${jobId}`);
+            const res = await fetch(`api/l3/progress?job_id=${jobId}`);
             const data = await res.json();
             const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
             document.querySelector('.progress-fill').style.width = `${pct}%`;
@@ -1433,7 +1457,7 @@ async function loadPlot() {
         if (!node) { alert('Select a node for L2BC.'); resetPill(); return; }
         const bbox = getBbox('l2bc');
         const params = new URLSearchParams({ product, platform, node, start, end, ...bbox, job_id: jobId });
-        url = `/api/l2bc/generate?${params}`;
+        url = `api/l2bc/generate?${params}`;
     } else {
         const product = getL3Product();
         if (!product) { alert('Select a product.'); resetPill(); return; }
@@ -1483,7 +1507,7 @@ async function loadPlot() {
         }
 
         const params = new URLSearchParams({ product, cloud_mode:cloudMode, cloud_phases:cloudPhases.join(','), platform, node, start, end, ...bbox, surface, angle, plotType, features, min, max, cmap, job_id: jobId });
-        url = `/api/l3/generate?${params}`;
+        url = `api/l3/generate?${params}`;
     }
 
     try {
@@ -1504,8 +1528,9 @@ async function loadPlot() {
             document.getElementById('l3-meanmap-settings').style.display = 'flex';
             document.getElementById('l3-timeseries-settings').style.display = 'none';
             document.getElementById('l3-trendmap-settings').style.display = 'none';
-            document.getElementById('plot-overall').style.display = 'none';
-            document.getElementById('plot-monthly').style.display = 'none';
+            document.getElementById('ts-plot-mean').style.display = 'none';
+            document.getElementById('ts-plot-overall').style.display = 'none';
+            document.getElementById('ts-plot-monthly').style.display = 'none';
             meanmapState = { cache_key: data.cache_key };
             document.getElementById('plot-area').innerHTML = 
                 `<img src="${data.img}" style="width:100%; display:block;" />`;
@@ -1515,8 +1540,9 @@ async function loadPlot() {
             document.getElementById('l3-meanmap-settings').style.display = 'none';
             document.getElementById('l3-timeseries-settings').style.display = 'flex';
             document.getElementById('l3-trendmap-settings').style.display = 'none';
-            document.getElementById('plot-monthly').style.display = 'flex';
-            document.getElementById('plot-overall').style.display = 'flex';
+            document.getElementById('ts-plot-mean').style.display = 'flex';
+            document.getElementById('ts-plot-monthly').style.display = 'flex';
+            document.getElementById('ts-plot-overall').style.display = 'flex';
             tsState = { cache_key: data.cache_key, platforms: data.platforms, colors: data.colors, show_trend: true, };
             setTsPlots(data);
             resetPlotSettings();
@@ -1526,8 +1552,9 @@ async function loadPlot() {
             document.getElementById('l3-meanmap-settings').style.display = 'none';
             document.getElementById('l3-timeseries-settings').style.display = 'none';
             document.getElementById('l3-trendmap-settings').style.display = 'flex';
-            document.getElementById('plot-overall').style.display = 'none';
-            document.getElementById('plot-monthly').style.display = 'none';
+            document.getElementById('ts-plot-mean').style.display = 'none';
+            document.getElementById('ts-plot-overall').style.display = 'none';
+            document.getElementById('ts-plot-monthly').style.display = 'none';
             trendmapState = { cache_key: data.cache_key };
             document.getElementById('plot-area').innerHTML = 
                 `<img src="${data.img}" style="width:100%; display:block;" />`;
@@ -1600,8 +1627,9 @@ function resetAll() {
     document.getElementById('plot-card').style.display = 'none';
     document.getElementById('empty-main').style.display = 'flex';
     document.getElementById('plot-area').innerHTML = '';
-    document.getElementById('plot-overall').innerHTML = '';
-    document.getElementById('plot-monthly').innerHTML = '';
+    document.getElementById('ts-plot-mean').innerHTML = '';
+    document.getElementById('ts-plot-overall').innerHTML = '';
+    document.getElementById('ts-plot-monthly').innerHTML = '';
     
     meanmapState = null;
     tsState  = null;
@@ -1691,11 +1719,11 @@ async function rerenderMeanmap() {
         features: features.join(',')
     });
 
-    const res = await fetch(`/api/l3/rerender-meanmap?${params}`);
+    const res = await fetch(`api/l3/rerender-meanmap?${params}`);
     const data = await res.json();
     if (data.error) { console.warn(data.error); return; }
 
-    document.getElementById('plot-area').innerHTML = `<img src="${data.img}" style="max-width:100%; display:block;" />`;
+    document.getElementById('plot-area').innerHTML = `<img src="${data.img}" style="width:100%; display:block;" />`;
 }
 
 function getRangeValue(id) {
@@ -1720,16 +1748,16 @@ async function rerenderTimeseries() {
         monthly_min: getRangeValue('monthly-min'),
         monthly_max: getRangeValue('monthly-max'),
     });
-    const res = await fetch(`/api/l3/rerender-timeseries?${params}`);
+    const res = await fetch(`api/l3/rerender-timeseries?${params}`);
     const data = await res.json();
     if (data.error) { console.warn(data.error); return; }
     setTsPlots(data);
 }
 
 function setTsPlots(data) {
-    document.getElementById('plot-area').innerHTML = `<img src="${data.img_mean}" style="width:100%; display:block;" />`;
-    document.getElementById('plot-overall').innerHTML = `<img src="${data.img_overall}" style="width:100%; display:block;" />`;
-    document.getElementById('plot-monthly').innerHTML = `<img src="${data.img_monthly}" style="width:100%; display:block;" />`;
+    document.getElementById('ts-plot-mean').innerHTML = `<img src="${data.img_mean}" />`;
+    document.getElementById('ts-plot-overall').innerHTML = `<img src="${data.img_overall}" />`;
+    document.getElementById('ts-plot-monthly').innerHTML = `<img src="${data.img_monthly}"/>`;
 }
 
 async function rerenderTrendmap() {
@@ -1746,11 +1774,11 @@ async function rerenderTrendmap() {
         features: features.join(',')
     });
 
-    const res = await fetch(`/api/l3/rerender-trendmap?${params}`);
+    const res = await fetch(`api/l3/rerender-trendmap?${params}`);
     const data = await res.json();
     if (data.error) { console.warn(data.error); return; }
 
-    document.getElementById('plot-area').innerHTML = `<img src="${data.img}" style="max-width:100%; display:block;" />`;
+    document.getElementById('plot-area').innerHTML = `<img src="${data.img}" style="width:100%; display:block;" />`;
 }
 
 initDateRange();

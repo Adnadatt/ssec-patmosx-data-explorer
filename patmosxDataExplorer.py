@@ -2,13 +2,11 @@
 
 import io, base64, asyncio
 import pandas as pd
-import cartopy.io.img_tiles as cimgt
 from sanic import Sanic
 from sanic.response import raw, file as sanic_file, json as sanic_json
 import warnings
 warnings.filterwarnings("ignore", message=".*get_event_loop_policy.*")
-import tempfile, os
-import uuid
+import os
 import plot_utils as pu
 import l3_utils
 from products_l2bc import PRODUCTS as L2BC_PRODUCTS
@@ -17,8 +15,10 @@ from dataclasses import dataclass, field
 from typing import Optional
 from sanic_ext import validate
 
+PREFIX = '/patmosx/access/data-visualizer'
+
 app = Sanic("PatmosxDataExplorer")
-app.static('/static', './static')
+app.static(f'{PREFIX}/static', './static')
 
 # set timeouts
 app.config.REQUEST_TIMEOUT = 600
@@ -47,7 +47,7 @@ class L3GenerateQuery:
     cloud_phases: str = ''
     job_id: Optional[str] = None
 
-@app.get('/api/borders')
+@app.get(f'{PREFIX}/api/borders')
 async def borders(request):
     # returns a transparent PNG w/ coastlines & borders, fetched once & cached by browser
     import matplotlib
@@ -97,12 +97,12 @@ async def load_data(app):
     print(f"L2BC: {len(app.ctx.l2bc_files)} rows | L3: {len(app.ctx.l3_files)} files")
 
 # serves the html page
-@app.route("/")
+@app.route(f"{PREFIX}/")
 async def index(request):
     return await sanic_file("index.html")
 
 # ───────── LEVEL 2BC  ───────────────────────────────────────────────
-@app.get("/api/l2bc/products")
+@app.get(f'{PREFIX}/api/l2bc/products')
 async def l2bc_products(request):
     products = request.app.ctx.l2bc_products;
     return sanic_json([
@@ -110,12 +110,12 @@ async def l2bc_products(request):
         for k, v in products.items()
     ])
 
-@app.get("/api/l2bc/platforms")
+@app.get(f'{PREFIX}api/l2bc/platforms')
 async def l2bc_platforms(request):
     files = request.app.ctx.l2bc_files
     return sanic_json(sorted(files.index.get_level_values('platform').unique().tolist()))
 
-@app.get("/api/l2bc/dates")
+@app.get(f'{PREFIX}api/l2bc/dates')
 async def l2bc_dates(request):
     files = request.app.ctx.l2bc_files
     platform, node = request.args.get('platform'), request.args.get('node')
@@ -126,7 +126,7 @@ async def l2bc_dates(request):
     dates = files.index[loc].get_level_values('date')
     return sanic_json(sorted({d.strftime('%Y-%m-%d') for d in dates}))
 
-@app.get('/api/l2bc/generate')
+@app.get(f'{PREFIX}/api/l2bc/generate')
 async def l2bc_generate(request):
     files,products = request.app.ctx.l2bc_files, request.app.ctx.l2bc_products
     platform = request.args.get('platform')
@@ -152,24 +152,24 @@ async def l2bc_generate(request):
     fp.seek(0)
     return sanic_json({'img': 'data:image/png;base64' + base64.b64encode(fp.read()).decode()})
 
-@app.get('/api/l2bc/date-range')
+@app.get(f'{PREFIX}/api/l2bc/date-range')
 async def l2bc_date_range(request):
     files = request.app.ctx.l2bc_files
     dates = files.index.get_level_values('date')
     if len(dates) == 0:
         return sanic_json({'min': None, 'max': None})
     return sanic_json({
-        'min': files['date'].min().strftime('%Y-%m'),
-        'max': files['date'].max().strftime('%Y-%m'),
+        'min': dates.min().strftime('%Y-%m'),
+        'max': dates.max().strftime('%Y-%m'),
     })
 
 # ───────── LEVEL 3  ─────────────────────────────────────────────────
-@app.get("/api/l3/platforms")
+@app.get(f"{PREFIX}/api/l3/platforms")
 async def l3_platforms(request):
     files = request.app.ctx.l3_files
     return sanic_json(sorted(files['platform'].unique().tolist()))
 
-@app.get('/api/l3/generate')
+@app.get(f'{PREFIX}/api/l3/generate')
 @validate(query=L3GenerateQuery)
 async def l3_generate(request, query:L3GenerateQuery):
     errors, clean = sanitize_l3_params(request)
@@ -231,7 +231,7 @@ async def l3_generate(request, query:L3GenerateQuery):
             lat, lon, meanmap = await loop.run_in_executor(None, l3_utils.compute_meanmap, subset, product, bbox, nodes, phases, surface, angle, progress)
             mm_cache[cache_key] = {"lat":lat, "lon":lon, "meanmap":meanmap, "subset":subset, "product":product, "bbox":bbox}
         cached = mm_cache[cache_key]
-        img = await loop.run_in_executor(None, l3_utils.render_meanmap, cached["lat"], cached["lon"], cached["meanmap"], cached["subset"], cached["product"], cached["bbox"], cmap, min_, max_, features)
+        img = await loop.run_in_executor(None, l3_utils.render_meanmap, cached["lat"], cached["lon"], cached["meanmap"], cached["subset"], cached["product"], cached["bbox"], cmap, min_, max_, features, phases)
         if job_id:
             progress_store.pop(job_id, None)
         return sanic_json({"img": img, "cache_key": cache_key,"plot_type": "meanmap"})
@@ -245,7 +245,7 @@ async def l3_generate(request, query:L3GenerateQuery):
             ts_data, precomputed = await loop.run_in_executor(None, l3_utils.compute_timeseries, subset, product, bbox, nodes, phases, surface, angle, progress)
             ts_cache[cache_key] = {'ts_data': ts_data, 'precomputed': precomputed, 'product': product}
         cached = ts_cache[cache_key]
-        img1, img2, img3, colors = await loop.run_in_executor(None, l3_utils.render_timeseries, cached['ts_data'], cached['precomputed'], cached['product'], None, True, True, True, mean_range, overall_range, monthly_range)
+        img1, img2, img3, colors = await loop.run_in_executor(None, l3_utils.render_timeseries, cached['ts_data'], cached['precomputed'], cached['product'], None, True, True, True, mean_range, overall_range, monthly_range, phases)
         if job_id:
             progress_store.pop(job_id, None)
         return sanic_json({'plot_type': 'timeseries', 'img_mean': img1, 'img_overall': img2, 'img_monthly': img3, 'platforms': list(cached['ts_data'].keys()), 'colors': colors, 'cache_key': cache_key })
@@ -257,7 +257,7 @@ async def l3_generate(request, query:L3GenerateQuery):
             tm_cache[cache_key] = {'lat': lat, 'lon': lon, 'slope': slope,
                                     'subset': subset, 'product': product, 'bbox': bbox}
         cached = tm_cache[cache_key]
-        img = await loop.run_in_executor(None, l3_utils.render_trendmap,  cached['lat'], cached['lon'], cached['slope'], cached['subset'], cached['product'], cached['bbox'], cmap, trend_range, features)
+        img = await loop.run_in_executor(None, l3_utils.render_trendmap,  cached['lat'], cached['lon'], cached['slope'], cached['subset'], cached['product'], cached['bbox'], cmap, trend_range, features, phases)
         if job_id:
             progress_store.pop(job_id, None)
         return sanic_json({'img': img, 'cache_key': cache_key, 'plot_type': 'trendmap'})
@@ -265,7 +265,7 @@ async def l3_generate(request, query:L3GenerateQuery):
     else: 
         return sanic_json({'error': f'Unknown plot type: {plot_type}'}, status=400)
 
-@app.get('/api/l3/progress')
+@app.get(f'{PREFIX}/api/l3/progress')
 async def l3_progress(request):
     job_id = request.args.get('job_id')
     progress = request.app.ctx.progress.get(job_id)
@@ -274,7 +274,7 @@ async def l3_progress(request):
     return sanic_json(progress)
 
 
-@app.get('/api/l3/rerender-meanmap')
+@app.get(f'{PREFIX}/api/l3/rerender-meanmap')
 async def rerender_meanmap(request):
     cache = request.app.ctx.meanmap_cache
     cache_key = request.args.get('cache_key')
@@ -292,7 +292,7 @@ async def rerender_meanmap(request):
     img = await loop.run_in_executor(None,l3_utils.render_meanmap,cached["lat"],cached["lon"],cached["meanmap"],cached["subset"],cached["product"],cached["bbox"],cmap,min,max,features)
     return sanic_json({"img":img})
         
-@app.get('/api/l3/rerender-timeseries')
+@app.get(f'{PREFIX}/api/l3/rerender-timeseries')
 async def rerender_timeseries(request):
     cache = request.app.ctx.timeseries_cache
     cache_key = request.args.get('cache_key')
@@ -328,7 +328,7 @@ def make_cache_key(product, phases, platforms, start, end, nodes, surface, angle
         ','.join(nodes), surface, angle, ','.join(str(x) for x in bbox)
     ])
 
-@app.get('/api/l3/rerender-trendmap')
+@app.get(f'{PREFIX}/api/l3/rerender-trendmap')
 async def rerender_trendmap(request):
     cache = request.app.ctx.trendmap_cache
     cache_key = request.args.get('cache_key')
@@ -343,7 +343,7 @@ async def rerender_trendmap(request):
     img = await loop.run_in_executor(None, l3_utils.render_trendmap, cached['lat'], cached['lon'], cached['slope'], cached['subset'], cached['product'], cached['bbox'], cmap, trend_range, features)
     return sanic_json({'img': img})
 
-@app.get('/api/l3/download')
+@app.get(f'{PREFIX}/api/l3/download')
 async def l3_download(request):
     cache_key = request.args.get('cache_key')
     plot_type = request.args.get('plotType', 'meanmap')
@@ -392,7 +392,7 @@ def parse_range(request, min_key, max_key):
     except ValueError:
         return None
 
-@app.get('/api/l3/date-range')
+@app.get(f'{PREFIX}/api/l3/date-range')
 async def l3_date_range(request):
     files = request.app.ctx.l3_files
     if files.empty:
