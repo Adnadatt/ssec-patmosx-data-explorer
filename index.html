@@ -1401,7 +1401,7 @@ const PRODUCT_RANGES = {
     cloud_effective_radius: [0,160],
 }
 
-let progressTimer = null;
+let activeJobId = null;
 function startProgress(label = 'Loading...') {
     document.getElementById('progress').style.display = 'block';
     document.getElementById('progress-lbl').textContent = label;
@@ -1412,24 +1412,51 @@ function startProgress(label = 'Loading...') {
 function stopProgress() {
     document.getElementById('progress').style.display = 'none';
     document.querySelector('.progress-fill').classList.remove('indeterminate');
-    if (progressTimer) {
-        clearInterval(progressTimer);
-        progressTimer = null;
+}
+
+function updateProgress(data) {
+    const fill = document.querySelector('.progress-fill');
+    const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
+    document.getElementById('progress-lbl').textContent = data.stage || 'Computing';
+    if (data.stage &&data.stage.startsWith('Rendering')) {
+        // file reading is finished, rendering has no fine-grained progress
+        fill.classList.add('indeterminate');
+        document.getElementById('progress-pct').textContent = '';
+    } else {
+        fill.classList.remove('indeterminate');
+        fill.style.width = `${pct}%`;
+        document.getElementById('progress-pct').textContent = `${pct}%`;
     }
 }
-function pollProgress(jobId) {
-    if (progressTimer) clearInterval(progressTimer);
-    progressTimer = setInterval(async () => {
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function waitForJob(jobId) {
+    let failures = 0;
+    while (true) {
+        await sleep(1000);
+        if (jobId !== activeJobId) return null;   // user started a newer job; abandon this one
+
+        let res, data;
         try {
-            const res = await fetch(`api/l3/progress?job_id=${jobId}`);
-            const data = await res.json();
-            const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
-            document.querySelector('.progress-fill').style.width = `${pct}%`;
-            document.getElementById('progress-pct').textContent = `${pct}%`;
+            res = await fetch(`api/l3/progress?job_id=${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+            data = await res.json();
         } catch (err) {
-            console.warn('progress poll failed', err);
+            if (++failures >= 5) throw new Error('Lost connection to server while waiting for the plot.');
+            console.warn('Progress poll failedm, retrying', err);
+            continue;
         }
-    }, 500);
+
+        failures = 0;
+
+        if (data.status === 'done') {
+            return data.result;
+        } else if (data.status === 'error' || data.status === 'unknown' || !res.ok) {
+            throw new Error(data.error || 'The job failed on the server.');
+        } else {
+            updateProgress(data);
+        }
+    }
 }
 
 async function loadPlot() {
@@ -1438,13 +1465,7 @@ async function loadPlot() {
     document.getElementById('empty-main').style.display = 'none';
     document.getElementById('plot-area').innerHTML = '';
 
-    const jobId = crypto.randomUUID();
-    startProgress('Computing');
-    pollProgress(jobId);
-
     const pill = document.getElementById('status-pill');
-    pill.textContent = 'Running'
-    pill.className = 'status-pill running';
 
     let url;
     if (currentLvl === 'l2bc') {
@@ -1456,7 +1477,7 @@ async function loadPlot() {
         if (!platform.length) { alert('Select at least one satellite.'); resetPill(); return; }
         if (!node) { alert('Select a node for L2BC.'); resetPill(); return; }
         const bbox = getBbox('l2bc');
-        const params = new URLSearchParams({ product, platform, node, start, end, ...bbox, job_id: jobId });
+        const params = new URLSearchParams({ product, platform, node, start, end, ...bbox });
         url = `api/l2bc/generate?${params}`;
     } else {
         const product = getL3Product();
@@ -1479,7 +1500,6 @@ async function loadPlot() {
         const { start, end } = getL3DateRange();
         const bbox = getBbox('l3');
         const surface = getL3SurfaceType();
-        // const features = getActiveBorders().join(',');
         
         const plotType = getSelectedPlotType();
         let cmap, min, max, features;
@@ -1502,72 +1522,88 @@ async function loadPlot() {
             min = document.getElementById('mean-colorbar-min').valueAsNumber;
             max = document.getElementById('mean-colorbar-max').valueAsNumber;
             features = getActiveBorders('l3-meanmap-borders').join(',');
-
-            
         }
 
-        const params = new URLSearchParams({ product, cloud_mode:cloudMode, cloud_phases:cloudPhases.join(','), platform, node, start, end, ...bbox, surface, angle, plotType, features, min, max, cmap, job_id: jobId });
+
+        const params = new URLSearchParams({ product, cloud_mode:cloudMode, cloud_phases:cloudPhases.join(','), platform, node, start, end, ...bbox, surface, angle, plotType, features, min, max, cmap });
         url = `api/l3/generate?${params}`;
     }
 
-    try {
-        const res = await fetch(url);
-        const data = await res.json();
-        stopProgress();
-        if (data.error) {
-            alert(data.error);
-            resetPill();
-            document.getElementById('empty-main').style.display = 'flex';
-            return;
-        }
-        pill.textContent = 'Done'; 
-        pill.className = 'status-pill done';
+    startProgress('Starting');
+    pill.textContent = 'Running';
+    pill.className = 'status-pill running';
 
-        document.getElementById('plot-card').style.display = 'grid';
-        if (data.plot_type === 'meanmap') {
-            document.getElementById('l3-meanmap-settings').style.display = 'flex';
-            document.getElementById('l3-timeseries-settings').style.display = 'none';
-            document.getElementById('l3-trendmap-settings').style.display = 'none';
-            document.getElementById('ts-plot-mean').style.display = 'none';
-            document.getElementById('ts-plot-overall').style.display = 'none';
-            document.getElementById('ts-plot-monthly').style.display = 'none';
-            meanmapState = { cache_key: data.cache_key };
-            document.getElementById('plot-area').innerHTML = 
-                `<img src="${data.img}" style="width:100%; display:block;" />`;
-            resetPlotSettings();
-        } 
-        if (data.plot_type === 'timeseries') {
-            document.getElementById('l3-meanmap-settings').style.display = 'none';
-            document.getElementById('l3-timeseries-settings').style.display = 'flex';
-            document.getElementById('l3-trendmap-settings').style.display = 'none';
-            document.getElementById('ts-plot-mean').style.display = 'flex';
-            document.getElementById('ts-plot-monthly').style.display = 'flex';
-            document.getElementById('ts-plot-overall').style.display = 'flex';
-            tsState = { cache_key: data.cache_key, platforms: data.platforms, colors: data.colors, show_trend: true, };
-            setTsPlots(data);
-            resetPlotSettings();
-            buildTsToggles(data.platforms, data.colors);
+    try {
+        // start the job, returns immediately with either a job_id or a validation error
+        const res = await fetch(url);
+        const started = await res.json();
+        if (started.error) { throw new Error(started.error); }
+
+        let data;
+        if (started.job_id) {
+            // poll until finished
+            activeJobId = started.job_id;
+            data = await waitForJob(started.job_id);
+            if (data == null) return; // superceded by a newer job
+        } else {
+            data = started; // endpoints that return immediately with a result (e.g., L2BC) will not have a job_id
         }
-        if (data.plot_type === 'trendmap') {
-            document.getElementById('l3-meanmap-settings').style.display = 'none';
-            document.getElementById('l3-timeseries-settings').style.display = 'none';
-            document.getElementById('l3-trendmap-settings').style.display = 'flex';
-            document.getElementById('ts-plot-mean').style.display = 'none';
-            document.getElementById('ts-plot-overall').style.display = 'none';
-            document.getElementById('ts-plot-monthly').style.display = 'none';
-            trendmapState = { cache_key: data.cache_key };
-            document.getElementById('plot-area').innerHTML = 
-                `<img src="${data.img}" style="width:100%; display:block;" />`;
-            resetPlotSettings();
-        }
+
+        // show the result
+        stopProgress();
+        showPlotResult(data);
         
     } catch (err) {
         stopProgress();
         console.error(err);
-        alert('Server error - check the terminal.');
+        alert(err.message || 'Server error - check the terminal.');
         resetPill();
     }
 } 
+
+function showPlotResult(data) {
+    const pill = document.getElementById('status-pill');
+    pill.textContent = 'Done'; 
+    pill.className = 'status-pill done';
+
+    document.getElementById('plot-card').style.display = 'grid';
+    if (data.plot_type === 'meanmap') {
+        document.getElementById('l3-meanmap-settings').style.display = 'flex';
+        document.getElementById('l3-timeseries-settings').style.display = 'none';
+        document.getElementById('l3-trendmap-settings').style.display = 'none';
+        document.getElementById('ts-plot-mean').style.display = 'none';
+        document.getElementById('ts-plot-overall').style.display = 'none';
+        document.getElementById('ts-plot-monthly').style.display = 'none';
+        meanmapState = { cache_key: data.cache_key };
+        document.getElementById('plot-area').innerHTML = 
+            `<img src="${data.img}" style="width:100%; display:block;" />`;
+        resetPlotSettings();
+    } 
+    if (data.plot_type === 'timeseries') {
+        document.getElementById('l3-meanmap-settings').style.display = 'none';
+        document.getElementById('l3-timeseries-settings').style.display = 'flex';
+        document.getElementById('l3-trendmap-settings').style.display = 'none';
+        document.getElementById('ts-plot-mean').style.display = 'flex';
+        document.getElementById('ts-plot-monthly').style.display = 'flex';
+        document.getElementById('ts-plot-overall').style.display = 'flex';
+        tsState = { cache_key: data.cache_key, platforms: data.platforms, colors: data.colors, show_trend: true, };
+        setTsPlots(data);
+        resetPlotSettings();
+        buildTsToggles(data.platforms, data.colors);
+    }
+    if (data.plot_type === 'trendmap') {
+        document.getElementById('l3-meanmap-settings').style.display = 'none';
+        document.getElementById('l3-timeseries-settings').style.display = 'none';
+        document.getElementById('l3-trendmap-settings').style.display = 'flex';
+        document.getElementById('ts-plot-mean').style.display = 'none';
+        document.getElementById('ts-plot-overall').style.display = 'none';
+        document.getElementById('ts-plot-monthly').style.display = 'none';
+        trendmapState = { cache_key: data.cache_key };
+        document.getElementById('plot-area').innerHTML = 
+            `<img src="${data.img}" style="width:100%; display:block;" />`;
+        resetPlotSettings();
+    }
+}
 
 // Resetting ────────────────────────────────────────────────────────────────────────
 function resetPill() {
@@ -1579,6 +1615,9 @@ function resetPill() {
 }
 
 function resetAll() {
+    activeJobId = null;
+    stopProgress();
+
     // Product
     document.getElementById('l2bc-product').value = '';
     document.getElementById('l3-product').value = '';

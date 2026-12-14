@@ -1,6 +1,6 @@
 # patmosxDataExplorer.py
 
-import io, base64, asyncio
+import io, base64, asyncio, time, uuid, traceback
 import pandas as pd
 from sanic import Sanic
 from sanic.response import raw, file as sanic_file, json as sanic_json
@@ -45,7 +45,6 @@ class L3GenerateQuery:
     n: float = 90.0
     cloud_mode: str = 'all'
     cloud_phases: str = ''
-    job_id: Optional[str] = None
 
 @app.get(f'{PREFIX}/api/borders')
 async def borders(request):
@@ -92,7 +91,7 @@ async def load_data(app):
     app.ctx.timeseries_cache = {}
     app.ctx.trendmap_cache = {}
 
-    app.ctx.progress = {}
+    app.ctx.jobs = {} # job_id -> {status, stage, done, total, result, error, updated}
 
     print(f"L2BC: {len(app.ctx.l2bc_files)} rows | L3: {len(app.ctx.l3_files)} files")
 
@@ -110,12 +109,12 @@ async def l2bc_products(request):
         for k, v in products.items()
     ])
 
-@app.get(f'{PREFIX}api/l2bc/platforms')
+@app.get(f'{PREFIX}/api/l2bc/platforms')
 async def l2bc_platforms(request):
     files = request.app.ctx.l2bc_files
     return sanic_json(sorted(files.index.get_level_values('platform').unique().tolist()))
 
-@app.get(f'{PREFIX}api/l2bc/dates')
+@app.get(f'{PREFIX}/api/l2bc/dates')
 async def l2bc_dates(request):
     files = request.app.ctx.l2bc_files
     platform, node = request.args.get('platform'), request.args.get('node')
@@ -172,26 +171,13 @@ async def l3_platforms(request):
 @app.get(f'{PREFIX}/api/l3/generate')
 @validate(query=L3GenerateQuery)
 async def l3_generate(request, query:L3GenerateQuery):
+    # validates quickly, return job id for progress tracking
+    # browser polls /api/l3/progress until job is done
     errors, clean = sanitize_l3_params(request)
     if errors:
         return sanic_json({'error': '; '.join(errors)}, status=400)
-
-    files = request.app.ctx.l3_files
-    product    = clean['product']
-    platforms  = clean['platforms']
-    plot_type  = clean['plot_type']
-    node       = clean['node']
-    surface    = clean['surface']
-    angle      = clean['angle']
-    features   = clean['features']
-
-    start      = request.args.get('start')
-    end        = request.args.get('end')
-    nodes = ['asc', 'des'] if node == 'both' else [node]
-
-    cmap = sanitize_cmap(request.args.get("cmap", "viridis"))
-    min_ = float(request.args.get("min", 0))
-    max_ = float(request.args.get("max", 1))
+    if not clean['platforms']:
+        return sanic_json({'error': 'Select at least one platform.'}, status=400)
 
     w = clamp(float(request.args.get('w', -180)), -180, 180)
     e = clamp(float(request.args.get('e', 180)), -180, 180)
@@ -200,79 +186,132 @@ async def l3_generate(request, query:L3GenerateQuery):
     if s >= n:
         return sanic_json({'error': 'South latitude must be less than North latitude.'}, status=400)
 
-    cloud_mode = request.args.get('cloud_mode', 'all')
-    phases = clean['phases'] if cloud_mode == 'phase' else None
- 
-    if not platforms:
-        return sanic_json({'error': 'Select at least one platform.'}, status=400)
-    
-    subset = l3_utils.filter_files(files, product, platforms, start, end)
+    start      = request.args.get('start')
+    end        = request.args.get('end')
+    subset = l3_utils.filter_files(request.app.ctx.l3_files, clean['product'], clean['platforms'], start, end)
     if subset.empty:
-        return sanic_json({'error': 'No files found for those parameters.'}, status=404)
+            return sanic_json({'error': 'No files found for those parameters.'}, status=404)
 
-    bbox = (w, e, s, n)
-    cache_key = make_cache_key(product, phases, platforms, start, end, nodes, surface, angle, bbox)
+    node = clean['node']
+    cloud_mode = request.args.get('cloud_mode', 'all')
+    params = {
+        'product':   clean['product'],
+        'platforms': clean['platforms'],
+        'plot_type': clean['plot_type'],
+        'surface':   clean['surface'],
+        'angle':     clean['angle'],
+        'features':  clean['features'],
+        'phases':    clean['phases'] if cloud_mode == 'phase' else None, 
+        'nodes':     ['asc', 'des'] if node == 'both' else [node],
+        'start':     start,
+        'end':       end,
+        'bbox':      (w, e, s, n),
+        'subset':    subset,
+        'cmap':      sanitize_cmap(request.args.get('cmap', 'viridis')),
+        'min':       float(request.args.get('min', 0)),
+        'max':       float(request.args.get('max', 1)),
+        'trend_range':   parse_range(request, 'min', 'max'),
+        'mean_range':    parse_range(request, 'mean_min', 'mean_max'),
+        'overall_range': parse_range(request, 'overall_min', 'overall_max'),
+        'monthly_range': parse_range(request, 'monthly_min', 'monthly_max'),
+    }
 
-    # progress bar
-    job_id = sanitize_job_id(request.args.get('job_id'))
-    progress_store = request.app.ctx.progress
-    if job_id:
-        progress_store[job_id] = {'done': 0, 'total': 1}
+    job_id = uuid.uuid4().hex # server generated, so two user's won't collide
+    request.app.ctx.jobs[job_id] = {'status': 'running', 'stage': 'Queued', 'done': 0, 'total': 1,
+                                    'result': None, 'error': None, 'updated': time.time()}
+    request.app.add_task(run_l3_job(request.app, job_id, params))
+    return sanic_json({'job_id': job_id}, status=202)
+
+async def run_l3_job(app, job_id, params):
+    # runs in bg after /generate already returned
+    job = app.ctx.jobs[job_id]
+
+
 
     def progress(done, total):
-        if job_id:
-            progress_store[job_id] = {'done':done, 'total':total}
+        # called from the worker thread by compute_*
+        job.update(stage='Reading files', done=done, total=total, updated=time.time())
 
-    loop = asyncio.get_event_loop()
+    try:
+        job.update(stage='Reading files')
+        result = await _l3_work(app, params, progress, job)
+        job.update(status='done', stage='Done', result=result, updated=time.time())
+
+    except Exception as exc:
+        traceback.print_exc()
+        job.update(status='error', error=f'Server error while generating plot: {exc}', updated=time.time())
+
+async def _l3_work(app, params, progress, job):
+    loop = asyncio.get_running_loop()
+    product, subset, bbox = params['product'], params['subset'], params['bbox']
+    nodes, phases, surface, angle = params['nodes'], params['phases'], params['surface'], params['angle']
+    cache_key = make_cache_key(product, phases, params['platforms'], params['start'], params['end'], nodes, surface, angle, bbox)
+    plot_type = params['plot_type']
 
     if plot_type == 'meanmap':
-        mm_cache = request.app.ctx.meanmap_cache
+        mm_cache = app.ctx.meanmap_cache
         if cache_key not in mm_cache:
             lat, lon, meanmap = await loop.run_in_executor(None, l3_utils.compute_meanmap, subset, product, bbox, nodes, phases, surface, angle, progress)
             mm_cache[cache_key] = {"lat":lat, "lon":lon, "meanmap":meanmap, "subset":subset, "product":product, "bbox":bbox}
         cached = mm_cache[cache_key]
-        img = await loop.run_in_executor(None, l3_utils.render_meanmap, cached["lat"], cached["lon"], cached["meanmap"], cached["subset"], cached["product"], cached["bbox"], cmap, min_, max_, features, phases)
-        if job_id:
-            progress_store.pop(job_id, None)
-        return sanic_json({"img": img, "cache_key": cache_key,"plot_type": "meanmap"})
+        job.update(stage='Rendering plot', updated=time.time())
+        img = await loop.run_in_executor(None, l3_utils.render_meanmap, cached["lat"], cached["lon"], cached["meanmap"], cached["subset"], cached["product"], cached["bbox"], params['cmap'], params['min'], params['max'], params['features'], phases)
+        return {"img": img, "cache_key": cache_key,"plot_type": "meanmap"}
     elif plot_type == 'timeseries':
-        mean_range = parse_range(request, 'mean_min', 'mean_max')
-        overall_range = parse_range(request, 'overall_min', 'overall_max')
-        monthly_range = parse_range(request, 'monthly_min', 'monthly_max')
-
-        ts_cache = request.app.ctx.timeseries_cache
+        ts_cache = app.ctx.timeseries_cache
         if cache_key not in ts_cache:
             ts_data, precomputed = await loop.run_in_executor(None, l3_utils.compute_timeseries, subset, product, bbox, nodes, phases, surface, angle, progress)
             ts_cache[cache_key] = {'ts_data': ts_data, 'precomputed': precomputed, 'product': product}
         cached = ts_cache[cache_key]
-        img1, img2, img3, colors = await loop.run_in_executor(None, l3_utils.render_timeseries, cached['ts_data'], cached['precomputed'], cached['product'], None, True, True, True, mean_range, overall_range, monthly_range, phases)
-        if job_id:
-            progress_store.pop(job_id, None)
-        return sanic_json({'plot_type': 'timeseries', 'img_mean': img1, 'img_overall': img2, 'img_monthly': img3, 'platforms': list(cached['ts_data'].keys()), 'colors': colors, 'cache_key': cache_key })
+        job.update(stage='Rendering plots', updated=time.time())
+        img1, img2, img3, colors = await loop.run_in_executor(None, l3_utils.render_timeseries, cached['ts_data'], cached['precomputed'], cached['product'], None, True, True, True, params['mean_range'], params['overall_range'], params['monthly_range'], phases)
+        
+        return {'plot_type': 'timeseries', 'img_mean': img1, 'img_overall': img2, 'img_monthly': img3, 'platforms': list(cached['ts_data'].keys()), 'colors': colors, 'cache_key': cache_key }
     elif plot_type == 'trendmap':
-        trend_range = parse_range(request, 'min', 'max')
-        tm_cache = request.app.ctx.trendmap_cache
+        tm_cache = app.ctx.trendmap_cache
         if cache_key not in tm_cache:
             lat, lon, slope = await loop.run_in_executor(None, l3_utils.compute_trendmap, subset, product, bbox, nodes, phases, surface, angle, progress)
             tm_cache[cache_key] = {'lat': lat, 'lon': lon, 'slope': slope,
                                     'subset': subset, 'product': product, 'bbox': bbox}
         cached = tm_cache[cache_key]
-        img = await loop.run_in_executor(None, l3_utils.render_trendmap,  cached['lat'], cached['lon'], cached['slope'], cached['subset'], cached['product'], cached['bbox'], cmap, trend_range, features, phases)
-        if job_id:
-            progress_store.pop(job_id, None)
-        return sanic_json({'img': img, 'cache_key': cache_key, 'plot_type': 'trendmap'})
+        job.update(stage='Rendering plot', updated=time.time())
+        img = await loop.run_in_executor(None, l3_utils.render_trendmap,  cached['lat'], cached['lon'], cached['slope'], cached['subset'], cached['product'], cached['bbox'], params['cmap'], params['trend_range'], params['features'], phases)
+        return {'img': img, 'cache_key': cache_key, 'plot_type': 'trendmap'}
 
-    else: 
-        return sanic_json({'error': f'Unknown plot type: {plot_type}'}, status=400)
+    raise ValueError(f"Unknown plot_type: {plot_type}")
 
 @app.get(f'{PREFIX}/api/l3/progress')
 async def l3_progress(request):
-    job_id = request.args.get('job_id')
-    progress = request.app.ctx.progress.get(job_id)
-    if progress is None:
-        return sanic_json({'done':0, 'total':1})
-    return sanic_json(progress)
+    # poll target, returns status/progress, returns plot payload when done
+    job_id = sanitize_job_id(request.args.get('job_id'))
+    job = request.app.ctx.jobs.get(job_id) if job_id else None
+    if job is None:
+        return sanic_json({'status': 'error', 'error': 'Job not found (it may have expired or the server restarted). Please generate again.'}, status=404)
 
+    body = {'status': job['status'], 'stage': job['stage'], 'done': job['done'], 'total': job['total']}
+
+    if job['status'] == 'done':
+        body['result'] = job['result']
+    elif job['status'] == 'error':
+        body['error'] = job['error']
+    return sanic_json(body)
+
+JOB_TTL_SECONDS = 15*60 # 15 minutes
+
+@app.after_server_start
+async def start_job_cleanup(app):
+    app.add_task(cleanup_jobs(app))
+
+async def cleanup_jobs(app):
+    # drops finished/failed jobs (and their base64 imgs) 15 mins after they last changed
+    while True:
+        await asyncio.sleep(60)
+        now = time.time()
+        stale = [jid for jid, job in app.ctx.jobs.items()
+                 if job['status'] != 'running' and now - job['updated'] > JOB_TTL_SECONDS]
+
+        for jid in stale:
+            app.ctx.jobs.pop(jid, None)
 
 @app.get(f'{PREFIX}/api/l3/rerender-meanmap')
 async def rerender_meanmap(request):
